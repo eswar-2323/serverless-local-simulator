@@ -1,0 +1,27 @@
+services:
+  simulator:
+    build: .
+    image: serverless-sim:latest
+    container_name: serverless-sim
+    ports:
+      - "${PORT:-8000}:${PORT:-8000}"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "${PORT:-8000}"
+    volumes:
+      # Handler code lives on your machine. Edits made in the browser editor
+      # or in your IDE are picked up on the next run, no rebuild needed.
+      - ./functions:/app/functions
+      # SQLite run history. A named volume keeps it across rebuilds and restarts.
+      - sim-data:/app/data
+    restart: unless-stopped
+
+  # Run the test suite inside the same image:  docker compose run --rm test
+  test:
+    build: .
+    image: serverless-sim:latest
+    profiles: ["test"]
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]
+
+volumes:
+  sim-data:

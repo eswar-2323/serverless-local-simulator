@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serverless Local Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#0b1118; --side:#0e151d; --panel:#131c26; --panel2:#1a2532; --line:#223041; --ink:#e8eef6; --muted:#8e9db1;
+    --accent:#6aa9ff; --on-accent:#07111d; --ok:#46c28e; --bad:#f06a5f; --warn:#f2b64c; --shadow:0 1px 2px rgba(0,0,0,.35);
+    --sans:"Instrument Sans","Segoe UI",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+    color-scheme:dark;
+  }
+  :root[data-theme="light"] {
+    --bg:#f4f6f9; --side:#ffffff; --panel:#ffffff; --panel2:#eef1f5; --line:#d9dfe7; --ink:#18212c; --muted:#5d6b7d;
+    --accent:#1d6fd6; --on-accent:#ffffff; --ok:#12805c; --bad:#c0362c; --warn:#9a5b00; --shadow:0 1px 2px rgba(20,30,50,.08);
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg:#f4f6f9; --side:#ffffff; --panel:#ffffff; --panel2:#eef1f5; --line:#d9dfe7; --ink:#18212c; --muted:#5d6b7d;
+      --accent:#1d6fd6; --on-accent:#ffffff; --ok:#12805c; --bad:#c0362c; --warn:#9a5b00; --shadow:0 1px 2px rgba(20,30,50,.08);
+      color-scheme:light;
+    }
+  }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font:15px/1.55 var(--sans); background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:30px; line-height:1.15; font-weight:650; letter-spacing:-.015em; }
+  h2 { margin:0 0 4px; font-size:18px; line-height:1.3; font-weight:600; }
+  h3 { margin:0 0 4px; font-size:16px; font-weight:600; }
+  p { margin:0 0 8px; }
+  .muted { color:var(--muted); } .small { font-size:13px; }
+  pre { margin:8px 0 0; padding:10px 12px; background:var(--bg); border:1px solid var(--line); border-radius:6px; overflow:auto; max-height:280px;
+        font:12.5px/1.5 var(--mono); white-space:pre-wrap; word-break:break-word; }
+
+  /* app shell: sidebar + content */
+  .shell { display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh; }
+  .side { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; gap:22px; padding:20px 14px 16px; background:var(--side); border-right:1px solid var(--line); }
+  .brand { display:flex; gap:11px; align-items:center; padding:2px 8px; color:var(--ink); text-decoration:none; }
+  .mark { width:34px; height:34px; border-radius:9px; background:var(--accent); color:var(--on-accent); display:grid; place-items:center; flex:none; }
+  .mark svg { width:19px; height:19px; fill:currentColor; }
+  .brand b { display:block; font-size:15px; font-weight:650; letter-spacing:-.01em; line-height:1.2; }
+  .brand small { display:block; color:var(--muted); font-size:12.5px; line-height:1.3; }
+  nav { display:flex; flex-direction:column; gap:2px; flex:1; }
+  nav a { padding:9px 10px; border-radius:7px; color:var(--muted); text-decoration:none; font-weight:500; display:flex; gap:11px; align-items:center; }
+  nav a svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  nav a:hover { color:var(--ink); background:var(--panel2); }
+  nav a[aria-current="page"] { color:var(--ink); background:var(--panel2); box-shadow:inset 3px 0 0 var(--accent); }
+  nav a[aria-current="page"] svg { color:var(--accent); }
+  .count { margin-left:auto; min-width:20px; padding:0 6px; border-radius:99px; background:var(--bad); color:#fff; font-size:12px; font-weight:600; text-align:center; line-height:20px; }
+  .side-foot { display:flex; flex-direction:column; gap:10px; padding:12px 8px 0; border-top:1px solid var(--line); }
+  .live { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+  .live i { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none; }
+  .theme { font:inherit; font-size:13px; color:var(--muted); background:transparent; border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; text-align:left; }
+  .theme:hover { color:var(--ink); border-color:var(--muted); }
+  @media (max-width:860px) {
+    .shell { grid-template-columns:minmax(0,1fr); }
+    .side { position:sticky; z-index:5; height:auto; flex-direction:row; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:10px 14px; border-right:0; border-bottom:1px solid var(--line); }
+    .brand small, .side-foot { display:none; }
+    nav { flex-direction:row; flex-basis:100%; order:3; overflow-x:auto; }
+    nav a { padding:7px 11px; white-space:nowrap; }
+    nav a[aria-current="page"] { box-shadow:inset 0 -2px 0 var(--accent); }
+  }
+
+  main { max-width:1120px; width:100%; margin:0 auto; padding:34px 36px 72px; }
+  @media (max-width:860px) { main { padding:24px 16px 48px; } h1 { font-size:25px; } }
+  input:focus, select:focus, textarea:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .panel, .strip, .livebar, details.err { box-shadow:var(--shadow); }
+
+  /* home */
+  .hero { padding:6px 0 30px; max-width:68ch; }
+  .hero h1 { font-size:38px; line-height:1.1; margin-bottom:12px; }
+  .hero p { color:var(--muted); font-size:16.5px; line-height:1.6; margin-bottom:20px; }
+  .hero .actions { gap:10px; }
+  .btn.lg { padding:10px 20px; font-size:15px; }
+  .flow-panel { margin-bottom:28px; padding:22px 24px 18px; }
+  .flow-panel h2 { margin-bottom:2px; }
+  .flow { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:18px; }
+  .step { position:relative; padding-right:16px; }
+  .step::before { content:""; position:absolute; top:9px; left:26px; right:-2px; height:2px; background:var(--line); }
+  .step:last-child::before { display:none; }
+  .step[data-next="retry"]::before { background:repeating-linear-gradient(90deg, var(--warn) 0 7px, transparent 7px 12px); }
+  .step .lamp { margin:0; }
+  .step b { display:block; margin-top:12px; font-size:14.5px; font-weight:600; }
+  .step span.cap { display:block; margin-top:3px; color:var(--muted); font-size:13px; line-height:1.45; }
+  @media (max-width:700px) { .flow { grid-template-columns:1fr 1fr; row-gap:22px; } .step:nth-child(2)::before { display:none; } .hero h1 { font-size:30px; } }
+  .section-h { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin:34px 0 12px; }
+  .section-h h2 { margin:0; }
+  .section-h a { font-size:13.5px; text-decoration:none; font-weight:500; }
+  .section-h a:hover { text-decoration:underline; }
+  .dest { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+  @media (max-width:760px) { .dest { grid-template-columns:1fr; } }
+  a.card { display:flex; flex-direction:column; gap:6px; padding:18px 20px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); text-decoration:none; box-shadow:var(--shadow); transition:border-color .15s, transform .15s; }
+  a.card:hover { border-color:var(--accent); }
+  a.card:hover .go { text-decoration:underline; }
+  a.card .top { display:flex; align-items:center; gap:10px; }
+  a.card .ico { width:34px; height:34px; border-radius:8px; background:var(--panel2); color:var(--accent); display:grid; place-items:center; flex:none; }
+  a.card .ico svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  a.card h3 { margin:0; font-size:16.5px; }
+  a.card p { color:var(--muted); margin:0; flex:1; }
+  a.card .meta { display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:13px; color:var(--muted); }
+  a.card .go { color:var(--accent); font-weight:600; }
+  .two-col { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:32px; align-items:start; }
+  @media (max-width:860px) { .two-col { grid-template-columns:1fr; gap:8px; } }
+  .src-list { list-style:none; margin:0; padding:0; }
+  .src-list li { display:flex; gap:14px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .src-list code { font:500 12.5px var(--mono); color:var(--accent); min-width:76px; padding-top:1px; }
+  .src-list span { color:var(--muted); }
+
+  /* docs */
+  .codeblock { position:relative; margin:8px 0 14px; }
+  .codeblock pre { margin:0; padding-right:70px; max-height:none; }
+  .codeblock button { position:absolute; top:8px; right:8px; font:inherit; font-size:12.5px; padding:3px 9px; border-radius:5px; border:1px solid var(--line); background:var(--panel2); color:var(--muted); cursor:pointer; }
+  .codeblock button:hover { color:var(--ink); }
+  .api td:first-child { width:72px; } .api td:nth-child(2) { font:500 13px var(--mono); white-space:nowrap; padding-right:20px; }
+  .api td:first-child b { font:600 11.5px var(--mono); color:var(--accent); }
+  .doc-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+  @media (max-width:860px) { .doc-grid { grid-template-columns:1fr; } }
+  .doc-grid .panel + .panel { margin-top:0; }
+  .overflow { overflow-x:auto; }
+
+  .head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:20px; }
+  .head p { max-width:62ch; color:var(--muted); margin:0; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+
+  /* buttons */
+  .btn { font:inherit; font-weight:600; padding:8px 16px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:var(--on-accent); cursor:pointer; text-decoration:none; display:inline-block; }
+  .btn:hover { filter:brightness(1.08); }
+  .btn.ghost { background:transparent; color:var(--ink); border-color:var(--line); }
+  .btn.ghost:hover { border-color:var(--muted); }
+  .btn:disabled { opacity:.55; cursor:progress; }
+
+  /* summary strip */
+  .strip { display:flex; flex-wrap:wrap; gap:0; border:1px solid var(--line); border-radius:8px; background:var(--panel); margin-bottom:8px; }
+  .strip > div { padding:12px 20px; border-right:1px solid var(--line); min-width:130px; flex:1; }
+  .strip > div:last-child { border-right:0; }
+  .strip b { display:block; font-size:22px; font-weight:600; line-height:1.2; font-variant-numeric:tabular-nums; }
+  .strip span { color:var(--muted); font-size:13px; }
+  .strip a { color:inherit; text-decoration:none; display:block; }
+
+  /* lanes */
+  .lanes { margin-top:8px; border-bottom:1px solid var(--line); }
+  .lane { display:grid; grid-template-columns:minmax(220px,280px) 1fr; gap:28px; padding:26px 0; border-top:1px solid var(--line); }
+  @media (max-width:860px) { .lane { grid-template-columns:1fr; gap:14px; } }
+  .lane > div { min-width:0; }
+  .lane .btn { margin-top:8px; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:4px; background:var(--panel2); border:1px solid var(--line); font-size:12.5px; color:var(--muted); margin-bottom:8px; }
+  .track { display:flex; align-items:flex-start; overflow-x:auto; padding:6px 4px 12px; min-height:92px; }
+  .stop { flex:0 0 auto; width:100px; text-align:center; }
+  .stop b { display:block; margin-top:8px; font-size:13.5px; font-weight:600; line-height:1.3; }
+  .stop small { display:block; color:var(--muted); font-size:12px; line-height:1.35; }
+  .lamp { display:block; width:20px; height:20px; margin:0 auto; border-radius:50%; border:2px solid var(--line); background:var(--panel); position:relative; z-index:1; }
+  .stop[data-s="ok"] .lamp   { background:var(--ok);   border-color:var(--ok);   box-shadow:0 0 0 5px color-mix(in srgb, var(--ok) 20%, transparent); }
+  .stop[data-s="bad"] .lamp  { background:var(--bad);  border-color:var(--bad);  box-shadow:0 0 0 5px color-mix(in srgb, var(--bad) 20%, transparent); }
+  .stop[data-s="warn"] .lamp { background:var(--warn); border-color:var(--warn); box-shadow:0 0 0 5px color-mix(in srgb, var(--warn) 20%, transparent); }
+  .stop[data-s="run"] .lamp  { border-color:var(--accent); animation:pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 7px color-mix(in srgb, var(--accent) 25%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .stop[data-s="run"] .lamp { animation:none; background:var(--accent); } html { scroll-behavior:auto; } }
+  .seg { flex:1 0 36px; height:2px; margin-top:10px; background:var(--line); position:relative; min-width:36px; }
+  .seg[data-s="retry"] { flex-basis:78px; background:repeating-linear-gradient(90deg, var(--warn) 0 7px, transparent 7px 12px); }
+  .seg span { position:absolute; top:10px; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:11.5px; color:var(--warn); }
+  .note { margin:2px 0 0; font-size:14px; }
+  .note.ok { color:var(--ok); } .note.bad { color:var(--bad); } .note.warn { color:var(--warn); }
+  details.more { margin-top:10px; }
+  details.more > summary, details.err > summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  .foot { margin-top:14px; font-size:13px; color:var(--muted); max-width:70ch; }
+
+  /* pills + tables */
+  .pill { display:inline-block; padding:0 9px; border-radius:99px; font-size:12.5px; font-weight:600; border:1px solid currentColor; line-height:20px; white-space:nowrap; }
+  .pill[data-s="ok"] { color:var(--ok); } .pill[data-s="bad"] { color:var(--bad); } .pill[data-s="warn"] { color:var(--warn); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-weight:500; color:var(--muted); font-size:13px; padding:6px 10px 6px 0; border-bottom:1px solid var(--line); }
+  td { padding:9px 10px 9px 0; border-bottom:1px solid var(--line); }
+  .recent { margin-top:36px; }
+  .empty { padding:28px 0; color:var(--muted); }
+
+  /* lab */
+  .lab { display:grid; grid-template-columns:minmax(300px,400px) 1fr; gap:32px; align-items:start; }
+  @media (max-width:860px) { .lab { grid-template-columns:1fr; } }
+  label { display:block; margin:14px 0 4px; font-weight:600; font-size:13.5px; }
+  select, input, textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); font:inherit; }
+  textarea { font:12.5px/1.45 var(--mono); min-height:200px; resize:vertical; }
+  .two { display:flex; gap:12px; } .two > div { flex:1; }
+  .hidden { display:none; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:18px; }
+  .run-head { display:flex; gap:10px; align-items:center; margin-bottom:6px; }
+  .panel + .panel { margin-top:16px; }
+  .code-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:8px; }
+  .code-head .btn { margin-top:0; }
+  textarea.code { min-height:360px; white-space:pre; overflow:auto; tab-size:4; }
+  .small.ok { color:var(--ok); } .small.bad { color:var(--bad); } .small.warn { color:var(--warn); }
+
+  /* errors */
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:16px 0 14px; }
+  .chip { font:inherit; font-size:13.5px; padding:5px 12px; border-radius:99px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; }
+  .chip[aria-pressed="true"] { background:var(--panel2); color:var(--ink); border-color:var(--muted); }
+  details.err { border:1px solid var(--line); border-left:4px solid var(--line); border-radius:6px; background:var(--panel); margin-bottom:8px; padding:11px 14px; }
+  details.err[data-o="retried"] { border-left-color:var(--warn); }
+  details.err[data-o="dead-lettered"], details.err[data-o="failed"] { border-left-color:var(--bad); }
+  details.err > summary { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:var(--ink); font-size:14.5px; list-style-position:outside; }
+  .err-title { font-weight:600; font-family:var(--mono); font-size:13.5px; }
+  .err-where { color:var(--muted); font-size:13px; flex:1; min-width:180px; }
+  .err-time { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+  .err-body { padding-top:10px; }
+
+  /* live simulation */
+  .livebar { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; padding:14px 16px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .livebar label { margin:0 0 4px; }
+  .livebar input { width:120px; } .livebar select { width:120px; }
+  .livebar .btn { margin:0; }
+  .livebar .btn:last-child { margin-left:auto; }
+  .livenote { margin:8px 0 18px; max-width:80ch; }
+  .live-grid { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:32px; margin:22px 0 10px; align-items:start; }
+  @media (max-width:860px) { .live-grid { grid-template-columns:1fr; gap:20px; } }
+  .latest .track { min-height:96px; }
+  .feed ul { list-style:none; margin:6px 0 0; padding:0; }
+  .feed li { display:grid; grid-template-columns:64px minmax(0,1fr) auto; gap:10px; align-items:center; padding:8px 8px; margin:0 -8px; border-bottom:1px solid var(--line); border-radius:4px; }
+  .feed li b { display:block; font-size:14px; font-weight:600; }
+  .feed li small { display:block; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .section-title { margin:34px 0 0; }
+  .live.on i { animation:blink 1.4s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity:.3; } }
+  @keyframes flash { from { background:color-mix(in srgb, var(--accent) 24%, transparent); } }
+  .feed li.fresh, details.err.fresh { animation:flash 1.8s ease-out; }
+  details.err[data-o="rejected"] { border-left-color:var(--warn); }
+  @media (prefers-reduced-motion: reduce) { .live.on i, .feed li.fresh, details.err.fresh { animation:none; } }
+
+  /* no route */
+  .lost { padding:72px 0; max-width:56ch; }
+  .lost .actions { margin-top:18px; }
+  .lost .code { font:500 14px var(--mono); color:var(--bad); margin-bottom:10px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="/#/" aria-label="Serverless Simulator home">
+      <span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg></span>
+      <span><b>Serverless Sim</b><small>Local event simulator</small></span>
+    </a>
+    <nav aria-label="Main">
+      <a href="/#/" data-route="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>Home</a>
+      <a href="/#/simulate" data-route="/simulate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Simulator</a>
+      <a href="/#/lab" data-route="/lab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19a1 1 0 0 0 1 1.5h14a1 1 0 0 0 1-1.5l-6-10V3"/></svg>Event lab</a>
+      <a href="/#/errors" data-route="/errors"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 22 21H2zM12 10v5M12 18v.5"/></svg>Errors <span class="count hidden" id="errCount">0</span></a>
+      <a href="/#/docs" data-route="/docs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h10a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4zM8 9h6"/></svg>Docs</a>
+    </nav>
+    <div class="side-foot">
+      <span class="live" id="liveInd"><i></i><span>Local runtime ready</span></span>
+      <button class="theme" id="themeBtn" type="button" aria-label="Switch colour theme">Switch theme</button>
+    </div>
+  </aside>
+  <main id="view"></main>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+const SRC = { apigw: 'API Gateway', s3: 'S3 upload', sqs: 'SQS batch', sns: 'SNS topic', dynamodb: 'DynamoDB stream', schedule: 'EventBridge rule' };
+const WORD = { success: 'ok', error: 'failed', timeout: 'timed out' };
+const lamp = s => (s === 'success' ? 'ok' : s === 'timeout' ? 'warn' : 'bad');
+const finalState = f => ({ success: 'ok', 'all-delivered': 'ok', timeout: 'warn' }[f] || 'bad');
+const finalWord = f => ({ success: 'delivered', 'all-delivered': 'delivered', 'dead-lettered': 'dead-lettered', error: 'failed', failed: 'failed', timeout: 'timed out' }[f] || f);
+const OUT_STATE = { retried: 'warn', 'dead-lettered': 'bad', failed: 'bad', rejected: 'warn' };
+// A run whose handler answered HTTP 4xx/5xx was delivered, but the caller got an error response.
+function outcomeOf(s) {
+  if (s.http >= 400 && s.final === 'success') return ['warn', 'HTTP ' + s.http];
+  return [finalState(s.final), finalWord(s.final)];
+}
+function httpInfo(run) {
+  const a = run.result.attempts && run.result.attempts[run.result.attempts.length - 1];
+  const r = a && a.response;
+  if (!r || typeof r !== 'object' || !Number.isInteger(r.statusCode)) return null;
+  let msg = ''; try { msg = JSON.parse(r.body).error || ''; } catch (e) { /* body is not JSON */ }
+  return { code: r.statusCode, msg };
+}
+
+const stop = (state, name, sub) => h('div', { class: 'stop', 'data-s': state }, h('span', { class: 'lamp' }), h('b', null, name), sub ? h('small', null, sub) : null);
+const seg = (kind, label) => h('div', { class: 'seg', 'data-s': kind || '' }, label ? h('span', null, label) : null);
+
+function buildTrack(run) {
+  const r = run.result, s = run.summary, kids = [];
+  if (r.mode === 'sqs') {
+    const total = r.delivered.length + r.dead_letter.length + r.left_in_queue.length;
+    kids.push(stop('ok', 'Event', `${total} messages`));
+    r.polls.forEach((p, i) => {
+      const prev = r.polls[i - 1];
+      kids.push(prev && prev.returned_to_queue.length ? seg('retry', `${prev.returned_to_queue.length} returned`) : seg(''));
+      const parts = [];
+      if (p.deleted.length) parts.push(`${p.deleted.length} ok`);
+      if (p.returned_to_queue.length) parts.push(`${p.returned_to_queue.length} retry`);
+      if (p.moved_to_dlq.length) parts.push(`${p.moved_to_dlq.length} to DLQ`);
+      const st = p.status !== 'success' ? 'bad' : (p.returned_to_queue.length || p.moved_to_dlq.length ? 'warn' : 'ok');
+      kids.push(stop(st, `Poll ${p.poll}`, parts.join(', ') || WORD[p.status]));
+    });
+    kids.push(seg(''));
+    kids.push(stop(r.dead_letter.length ? 'bad' : 'ok', 'Finished', `${r.delivered.length} delivered, ${r.dead_letter.length} in DLQ`));
+  } else {
+    kids.push(stop('ok', 'Event', SRC[s.source]));
+    r.attempts.forEach((a, i) => {
+      const prev = r.attempts[i - 1];
+      kids.push(prev ? seg('retry', prev.next_retry_after_s ? `retry after ${prev.next_retry_after_s}s` : 'retry') : seg(''));
+      kids.push(stop(lamp(a.status), `Attempt ${a.attempt}`, a.injected ? 'failed (injected)' : `${WORD[a.status]}, ${a.duration_ms} ms`));
+    });
+    kids.push(seg(''));
+    const http = httpInfo(run);
+    if (r.final === 'success') kids.push(http && http.code >= 400 ? stop('warn', 'Responded', `HTTP ${http.code}`) : stop('ok', 'Delivered', http ? `HTTP ${http.code}` : 'handler returned'));
+    else if (s.delivery === 'async') kids.push(stop('bad', 'Dead-letter', 'event stored'));
+    else kids.push(stop(lamp(r.final), WORD[r.final] === 'timed out' ? 'Timed out' : 'Failed', r.attempts[0].error.type));
+  }
+  return kids;
+}
+
+function sentence(run) {
+  const r = run.result;
+  if (r.mode === 'sqs') return `${r.delivered.length} delivered and ${r.dead_letter.length} dead-lettered after ${r.polls.length} ${r.polls.length === 1 ? 'poll' : 'polls'}.`;
+  const n = r.attempts.length, failed = r.attempts.filter(a => a.status !== 'success').length;
+  const http = httpInfo(run);
+  if (r.final === 'success' && http && http.code >= 400) return `The handler answered HTTP ${http.code}${http.msg ? ': ' + http.msg : ''}.`;
+  if (r.final === 'success') return failed ? `Recovered on attempt ${n} after ${failed} failed ${failed === 1 ? 'attempt' : 'attempts'}.` : `Handled on the first attempt in ${r.attempts[0].duration_ms} ms.`;
+  if (run.summary.delivery === 'async') return `Failed ${n} times. The event went to the dead-letter store.`;
+  const e = r.attempts[0].error;
+  return `${e.type}: ${e.message}`;
+}
+
+function logsOf(run) {
+  const r = run.result, out = [];
+  const entries = r.mode === 'sqs' ? r.polls.map(p => [`Poll ${p.poll}`, p.result]) : r.attempts.map(a => [`Attempt ${a.attempt}`, a]);
+  for (const [label, res] of entries) for (const line of res.logs || []) out.push(`[${label}] ${line}`);
+  return out.length ? out.join('\n') : 'No log output.';
+}
+
+function attemptDetails(run) {
+  const r = run.result;
+  const entries = r.mode === 'sqs' ? r.polls.map(p => ({ label: `Poll ${p.poll}`, res: p.result, poll: p })) : r.attempts.map(a => ({ label: `Attempt ${a.attempt}`, res: a }));
+  return entries.map(({ label, res, poll }) => {
+    const body = h('div', { class: 'err-body' });
+    if (poll) body.append(
+      h('p', { class: 'small' }, 'Batch: ' + poll.messages.map(m => `${m.body} (receive ${m.receive_count})`).join(', ')),
+      h('p', { class: 'small muted' }, `Deleted: ${poll.deleted.join(', ') || 'none'}. Returned to queue: ${poll.returned_to_queue.join(', ') || 'none'}. Dead-letter: ${poll.moved_to_dlq.join(', ') || 'none'}.`));
+    if (res.error) body.append(h('p', null, `${res.error.type}: ${res.error.message}`));
+    if (res.response !== undefined) body.append(h('pre', null, JSON.stringify(res.response, null, 2)));
+    if (res.logs && res.logs.length) body.append(h('pre', null, res.logs.join('\n')));
+    if (res.error && res.error.trace) body.append(h('pre', null, res.error.trace.join('\n')));
+    return h('details', { class: 'err' },
+      h('summary', null, h('b', null, label), h('span', { class: 'pill', 'data-s': lamp(res.status) }, WORD[res.status]), h('span', { class: 'muted small' }, res.injected ? 'injected fault' : `${res.duration_ms} ms`)),
+      body);
+  });
+}
+
+const STATE = { sources: null, scenarios: null, lanes: [] };
+async function refreshChrome() {
+  const st = await api('/api/stats');
+  const c = $('#errCount');
+  c.textContent = st.errors; c.classList.toggle('hidden', !st.errors);
+  return st;
+}
+
+/* ---------- Live simulation controller ---------- */
+const SPEEDS = { slow: [3000, 6000], normal: [1200, 3200], fast: [400, 1200] };
+const LIVE = { on: false, speed: 'normal', seed: null, latest: null, timer: null, busy: false, error: null, listeners: new Set() };
+const notify = ev => LIVE.listeners.forEach(f => f(ev));
+function paintLiveIndicator() {
+  const el = $('#liveInd');
+  el.classList.toggle('on', LIVE.on);
+  el.lastElementChild.textContent = LIVE.on ? 'Live simulation running' : 'Local runtime ready';
+}
+async function liveStep() {
+  if (!LIVE.on || LIVE.busy) return;
+  LIVE.busy = true;
+  notify({ type: 'start' });
+  try {
+    const run = await api('/api/live/step', { method: 'POST' });
+    LIVE.latest = run;
+    notify({ type: 'done', run, st: await refreshChrome() });
+  } catch (e) {
+    LIVE.on = false; LIVE.error = e.message; paintLiveIndicator(); notify({ type: 'error' });
+  } finally { LIVE.busy = false; }
+  if (LIVE.on) {
+    const [a, b] = SPEEDS[LIVE.speed];
+    const burst = Math.random() < 0.15; // now and then, several events arrive close together
+    LIVE.timer = setTimeout(liveStep, burst ? 250 + Math.random() * 300 : a + Math.random() * (b - a));
+  }
+}
+function liveStart() { if (LIVE.on) return; LIVE.on = true; LIVE.error = null; paintLiveIndicator(); liveStep(); }
+function liveStop() { LIVE.on = false; clearTimeout(LIVE.timer); paintLiveIndicator(); notify({ type: 'paused' }); }
+async function liveRestart(seed) {
+  const was = LIVE.on;
+  LIVE.on = false; clearTimeout(LIVE.timer);
+  while (LIVE.busy) await new Promise(r => setTimeout(r, 40));
+  const res = await api('/api/live/seed', { method: 'POST', body: JSON.stringify({ seed: seed === '' ? null : Number(seed) }) });
+  LIVE.seed = res.seed; LIVE.latest = null;
+  notify({ type: 'reset', st: await refreshChrome() });
+  if (was) liveStart(); else paintLiveIndicator();
+}
+
+/* ---------- Home ---------- */
+const ICONS = {
+  sim: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  lab: '<path d="M9 3h6M10 3v6L4 19a1 1 0 0 0 1 1.5h14a1 1 0 0 0 1-1.5l-6-10V3"/>',
+  err: '<path d="M12 3 22 21H2zM12 10v5M12 18v.5"/>',
+  doc: '<path d="M4 4h10a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4zM8 9h6"/>',
+};
+function svgIcon(path) { const d = document.createElement('span'); d.className = 'ico'; d.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`; return d; }
+function destCard(href, icon, title, text, meta) {
+  return h('a', { class: 'card', href }, h('div', { class: 'top' }, svgIcon(icon), h('h3', null, title)), h('p', null, text),
+    h('div', { class: 'meta' }, h('span', null, meta), h('span', { class: 'go' }, 'Open')));
+}
+const step = (state, next, title, cap) => h('div', { class: 'step', 'data-next': next || '' }, h('span', { class: 'lamp', style: state ? `background:var(--${state});border-color:var(--${state})` : '' }), h('b', null, title), h('span', { class: 'cap' }, cap));
+
+async function viewHome(root) {
+  const [fns, presets] = await Promise.all([api('/api/functions'), api('/api/presets')]);
+  const presetCount = Object.values(presets).reduce((n, l) => n + l.length, 0);
+  const stripHost = h('div'), recentHost = h('div'), storeNote = h('p', { class: 'small muted', style: 'margin:0 0 4px' });
+  const errCard = h('div');
+
+  async function paint(st) {
+    const [s2, runs, db] = await Promise.all([st ? Promise.resolve(st) : api('/api/stats'), api('/api/runs'), api('/api/storage')]);
+    storeNote.textContent = db.persistent ? `History is saved to ${db.engine} (${db.path}, ${(db.size_bytes / 1024).toFixed(0)} KB). It survives restarts; Clear history on the Simulator deletes it.` : 'History is kept in memory only.';
+    const cell = (v, l, href) => h('div', null, href ? h('a', { href }, h('b', null, v), h('span', null, l)) : [h('b', null, v), h('span', null, l)]);
+    stripHost.replaceChildren(h('div', { class: 'strip' }, cell(s2.runs, 'runs'), cell(s2.invocations, 'invocations'),
+      cell(s2.errors, 'errors captured', '/#/errors'), cell(s2.dead_lettered, 'dead-lettered', '/#/errors')));
+    errCard.replaceChildren(destCard('/#/errors', ICONS.err, 'Errors', 'Every failed attempt, retried message, rejected request and dead-lettered event, with logs and stack traces.',
+      s2.errors ? `${s2.errors} captured, ${s2.dead_lettered} dead-lettered` : 'Nothing has failed yet'));
+    const top = runs.slice(0, 5);
+    recentHost.replaceChildren(top.length
+      ? h('div', { class: 'feed' }, h('ul', null, top.map(r => { const [state, word] = outcomeOf(r);
+          return h('li', null, h('span', { class: 'muted small' }, r.time), h('div', null, h('b', null, r.label || SRC[r.source]), h('small', { class: 'muted' }, r.detail || r.delivery)), h('span', { class: 'pill', 'data-s': state }, word)); })))
+      : h('p', { class: 'empty' }, 'No events yet. Start the live simulation or run a scripted scenario to see activity here.'));
+  }
+  LIVE.listeners.add(ev => { if (ev.type !== 'start' && ev.type !== 'paused') paint(ev.st); });
+
+  const startBtn = h('button', { class: 'btn lg', onclick: () => { liveStart(); location.hash = '#/simulate'; } }, LIVE.on ? 'Open live simulation' : 'Start live simulation');
+  if (LIVE.on) startBtn.onclick = () => { location.hash = '#/simulate'; };
+
+  const srcList = h('ul', { class: 'src-list' }, Object.entries(STATE.sources).map(([k, v]) => h('li', null, h('code', null, k), h('span', null, v.description))));
+
+  root.append(
+    h('section', { class: 'hero' },
+      h('h1', null, 'Test serverless failure handling before you deploy'),
+      h('p', null, 'Generate AWS-shaped events, run your handlers in isolated processes, and watch retries, partial failures and dead-letter queues play out on your own machine.'),
+      h('div', { class: 'actions' }, startBtn, h('a', { class: 'btn ghost lg', href: '/#/lab' }, 'Build an event in the lab'))),
+    h('section', { class: 'panel flow-panel', 'aria-label': 'How an event travels' },
+      h('h2', null, 'How an event travels'),
+      h('p', { class: 'muted small' }, 'Every simulated event follows the same path as it would in the cloud.'),
+      h('div', { class: 'flow' },
+        step('ok', '', 'Event source', 'API Gateway, S3, SQS, SNS, DynamoDB or EventBridge payloads.'),
+        step('ok', 'retry', 'Isolated runtime', 'A fresh process per invocation, with timeout and captured logs.'),
+        step('warn', '', 'Retries', 'Async retries with backoff and SQS redelivery, time-scaled to seconds.'),
+        step('bad', '', 'Dead-letter queue', 'Events that never succeed are stored with their error trail.'))),
+    stripHost, storeNote,
+    h('div', { class: 'section-h' }, h('h2', null, 'Where to next')),
+    h('div', { class: 'dest' },
+      destCard('/#/simulate', ICONS.sim, 'Simulator', 'Watch random events arrive, fail and recover, replayable with a seed. Or step through three scripted scenarios.', LIVE.on ? 'Live simulation running' : 'Seeded and replayable'),
+      destCard('/#/lab', ICONS.lab, 'Event lab', 'Pick any event source and handler, edit the payload or the handler code, and inject failures.', `${fns.length} handlers, ${presetCount} presets`),
+      errCard,
+      destCard('/#/docs', ICONS.doc, 'Docs', 'Run it locally or in Docker, write your own handler, and call the HTTP API directly.', 'Setup, handlers and API')),
+    h('div', { class: 'two-col' },
+      h('div', null, h('div', { class: 'section-h' }, h('h2', null, 'Recent activity'), h('a', { href: '/#/simulate' }, 'View simulator')), recentHost),
+      h('div', null, h('div', { class: 'section-h' }, h('h2', null, 'Event sources')), srcList)));
+  await paint();
+}
+
+/* ---------- Docs ---------- */
+function codeBlock(text) {
+  const btn = h('button', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch (e) { btn.textContent = 'Press Ctrl+C'; } setTimeout(() => btn.textContent = 'Copy', 1600); } }, 'Copy');
+  return h('div', { class: 'codeblock' }, h('pre', null, text), btn);
+}
+const API_ROWS = [
+  ['GET', '/api/sources', 'Event sources with sample payloads'], ['GET', '/api/functions', 'Available handlers'],
+  ['POST', '/api/invoke', 'Run one event: source, handler, delivery, timeout_s, fail_first'], ['GET', '/api/presets', 'Event variations per source'],
+  ['GET', '/api/code', 'Read handler source (?module=functions.examples)'], ['POST', '/api/code', 'Save handler source'],
+  ['GET', '/api/live', 'Live simulation seed and event count'], ['POST', '/api/live/seed', 'Restart the live sequence with a seed'],
+  ['POST', '/api/live/step', 'Generate one random event'], ['GET', '/api/runs', 'Run history (stored in SQLite)'], ['GET', '/api/storage', 'Database engine, file and size'],
+  ['GET', '/api/scenarios', 'The three scripted scenarios'], ['POST', '/api/scenarios/<id>/run', 'Run a scripted scenario'],
+  ['GET', '/api/errors', 'Error feed and summary'], ['GET', '/api/stats', 'Counters'], ['POST', '/api/reset', 'Clear history'], ['GET', '/healthz', 'Health check for Docker'],
+];
+async function viewDocs(root) {
+  root.append(
+    h('div', { class: 'head' }, h('div', null, h('h1', null, 'Docs'), h('p', null, 'Everything needed to run the simulator, add your own handlers and call it from scripts.'))),
+    h('div', { class: 'doc-grid' },
+      h('section', { class: 'panel' }, h('h2', null, 'Run locally'), h('p', { class: 'muted small' }, 'Python 3.9 or newer. No packages to install.'),
+        codeBlock('python server.py\n# open http://localhost:8000'), h('p', { class: 'muted small' }, 'Set PORT to change the port. Run the tests with:'), codeBlock('python -m unittest discover -s tests -v')),
+      h('section', { class: 'panel' }, h('h2', null, 'Run in Docker'), h('p', { class: 'muted small' }, 'Your functions/ folder is mounted into the container, so code edits apply without a rebuild, and run history is kept in a named volume.'),
+        codeBlock('docker compose up --build\n# open http://localhost:8000'), h('p', { class: 'muted small' }, 'Run the tests inside the image:'), codeBlock('docker compose run --rm test'))),
+    h('section', { class: 'panel', style: 'margin-top:16px' }, h('h2', null, 'Write your own handler'),
+      h('p', { class: 'muted small' }, 'Add a function with the signature (event, context) to any .py file in functions/. It appears in the Event lab handler list.'),
+      codeBlock('def my_handler(event, context):\n    print("received", event)          # becomes an invocation log line\n    return {"statusCode": 200, "body": "ok"}')),
+    h('section', { class: 'panel', style: 'margin-top:16px' }, h('h2', null, 'HTTP API'), h('div', { class: 'overflow' },
+      h('table', { class: 'api' }, h('tbody', null, API_ROWS.map(([m, p, d]) => h('tr', null, h('td', null, h('b', null, m)), h('td', null, p), h('td', { class: 'muted' }, d))))))));
+}
+
+/* ---------- Simulator ---------- */
+function laneEl(sc) {
+  const track = h('div', { class: 'track', role: 'img', 'aria-label': `${sc.title} event path` });
+  const note = h('p', { class: 'note muted' }, 'Not run yet.');
+  const detail = h('div');
+  const btn = h('button', { class: 'btn', onclick: () => runIt() }, 'Simulate');
+  const idle = () => track.replaceChildren(stop('idle', 'Event', SRC[sc.source]), seg(''), stop('idle', 'Runtime', 'isolated process'), seg(''), stop('idle', 'Outcome', 'waiting'));
+  idle();
+  async function runIt() {
+    btn.disabled = true; btn.textContent = 'Running';
+    track.querySelectorAll('.stop').forEach(s => s.dataset.s = 'run');
+    note.className = 'note muted'; note.textContent = 'Running in an isolated process.';
+    try {
+      const run = await api(`/api/scenarios/${sc.id}/run`, { method: 'POST' });
+      track.replaceChildren(...buildTrack(run));
+      note.className = 'note ' + outcomeOf(run.summary)[0]; note.textContent = sentence(run);
+      const payload = run.event || STATE.sources[sc.source].sample;
+      detail.replaceChildren(h('details', { class: 'more' }, h('summary', null, 'Event payload and logs'),
+        h('pre', null, JSON.stringify(payload, null, 2)), h('pre', null, logsOf(run))));
+      btn.textContent = 'Run again';
+      notify({ type: 'manual', st: await refreshChrome() });
+    } catch (e) {
+      idle(); note.className = 'note bad'; note.textContent = 'Could not run: ' + e.message; btn.textContent = 'Try again';
+    } finally { btn.disabled = false; }
+  }
+  const el = h('section', { class: 'lane' },
+    h('div', null, h('span', { class: 'tag' }, SRC[sc.source] + ' to ' + sc.handler.split('.').pop()), h('h2', null, sc.title), h('p', { class: 'muted' }, sc.blurb), btn),
+    h('div', null, track, note, detail));
+  el.runIt = runIt;
+  el.reset = () => { idle(); note.className = 'note muted'; note.textContent = 'Not run yet.'; detail.replaceChildren(); btn.textContent = 'Simulate'; };
+  return el;
+}
+
+async function viewOverview(root) {
+  STATE.lanes = STATE.scenarios.map(laneEl);
+  const stripHost = h('div'), latestHost = h('div', { class: 'latest' }), feedHost = h('div', { class: 'feed' });
+  let seen = null;
+
+  /* live controls */
+  const goBtn = h('button', { class: 'btn', onclick: () => { LIVE.on ? liveStop() : liveStart(); paintBar(); } });
+  const speed = h('select', { id: 'speed', 'aria-label': 'Event rate', onchange: () => { LIVE.speed = speed.value; } },
+    h('option', { value: 'slow' }, 'Slow'), h('option', { value: 'normal' }, 'Normal'), h('option', { value: 'fast' }, 'Fast'));
+  speed.value = LIVE.speed;
+  const seedIn = h('input', { id: 'seed', type: 'number', min: '0', step: '1', value: LIVE.seed ?? '', 'aria-label': 'Random seed' });
+  const restart = h('button', { class: 'btn ghost', onclick: async () => {
+    restart.disabled = true;
+    try { await liveRestart(seedIn.value.trim()); seedIn.value = LIVE.seed; } catch (e) { barNote.textContent = 'Could not restart: ' + e.message; } finally { restart.disabled = false; }
+  } }, 'Restart with seed');
+  const barNote = h('p', { class: 'small muted livenote' });
+  const bar = h('div', { class: 'livebar' },
+    h('div', null, h('label', { for: 'speed' }, 'Event rate'), speed),
+    h('div', null, h('label', { for: 'seed' }, 'Random seed'), seedIn),
+    restart, goBtn);
+  function paintBar() {
+    goBtn.textContent = LIVE.on ? 'Pause live simulation' : (LIVE.latest ? 'Resume live simulation' : 'Go live');
+    goBtn.setAttribute('aria-pressed', String(LIVE.on));
+    barNote.textContent = LIVE.error ? 'The live simulation stopped: ' + LIVE.error
+      : 'Events are random but replayable: the same seed produces the same events and failures in the same order. Timing between events varies.';
+  }
+
+  /* latest event + feed */
+  function paintLatest(pending) {
+    latestHost.replaceChildren(h('h2', null, 'Latest event'));
+    if (pending) {
+      latestHost.append(h('div', { class: 'track' }, stop('run', 'Event', 'arriving'), seg(''), stop('run', 'Runtime', 'isolated process'), seg(''), stop('run', 'Outcome', 'waiting')),
+        h('p', { class: 'note muted' }, 'Running in an isolated process.'));
+      return;
+    }
+    const run = LIVE.latest;
+    if (!run) { latestHost.append(h('p', { class: 'empty' }, 'Press Go live and random events will start arriving here, failing, retrying and recovering as they would in the cloud.')); return; }
+    latestHost.append(h('span', { class: 'tag' }, `Run #${run.id}, ${run.summary.label || SRC[run.summary.source]}`),
+      h('div', { class: 'track' }, buildTrack(run)), h('p', { class: 'note ' + outcomeOf(run.summary)[0] }, sentence(run)));
+  }
+  async function paintFeed(st) {
+    const [runs, s2] = await Promise.all([api('/api/runs'), st ? Promise.resolve(st) : api('/api/stats')]);
+    const cell = (v, l, href) => h('div', null, href ? h('a', { href }, h('b', null, v), h('span', null, l)) : [h('b', null, v), h('span', null, l)]);
+    stripHost.replaceChildren(h('div', { class: 'strip' },
+      cell(s2.runs, 'runs'), cell(s2.invocations, 'invocations'), cell(s2.errors, 'errors captured', '/#/errors'), cell(s2.dead_lettered, 'dead-lettered', '/#/errors')));
+    const top = runs.slice(0, 12);
+    const fresh = new Set(seen === null ? [] : top.filter(r => r.id > seen).map(r => r.id));
+    seen = runs.length ? runs[0].id : 0;
+    feedHost.replaceChildren(h('h2', null, 'Live feed'),
+      top.length ? h('ul', null, top.map(r => { const [state, word] = outcomeOf(r);
+        return h('li', { class: fresh.has(r.id) ? 'fresh' : '' }, h('span', { class: 'muted small' }, r.time),
+          h('div', null, h('b', null, r.label || SRC[r.source]), h('small', { class: 'muted' }, r.detail || r.delivery)),
+          h('span', { class: 'pill', 'data-s': state }, word)); }))
+        : h('p', { class: 'empty' }, 'No events yet.'));
+  }
+  LIVE.listeners.add(async ev => {
+    if (ev.type === 'start') return paintLatest(true);
+    if (ev.type === 'reset') { seen = null; seedIn.value = LIVE.seed; }
+    paintLatest(false); paintBar();
+    await paintFeed(ev.st);
+  });
+
+  const runAll = h('button', { class: 'btn ghost', onclick: async () => { runAll.disabled = true; for (const l of STATE.lanes) await l.runIt(); runAll.disabled = false; } }, 'Run all three');
+  const clear = h('button', { class: 'btn ghost', onclick: async () => { await api('/api/reset', { method: 'POST' }); LIVE.latest = null; STATE.lanes.forEach(l => l.reset()); seen = 0; notify({ type: 'reset', st: await refreshChrome() }); } }, 'Clear history');
+
+  root.append(
+    h('div', { class: 'head' },
+      h('div', null, h('h1', null, 'Simulator'), h('p', null, 'Go live to watch random events arrive, fail, retry and recover. Or step through the three scripted scenarios yourself.')),
+      h('div', { class: 'actions' }, runAll, clear)),
+    bar, barNote, stripHost,
+    h('div', { class: 'live-grid' }, latestHost, feedHost),
+    h('h2', { class: 'section-title' }, 'Scripted scenarios'),
+    h('div', { class: 'lanes' }, STATE.lanes),
+    h('p', { class: 'foot' }, 'Retry waits of 60 s and 120 s are recorded on the line but skipped locally, so every run finishes in about a second.'));
+  paintBar(); paintLatest(LIVE.busy);
+  await paintFeed();
+}
+
+/* ---------- Event lab ---------- */
+async function viewLab(root) {
+  const [fns, presets] = await Promise.all([api('/api/functions'), api('/api/presets')]);
+  const fnLabel = f => { const p = f.split('.'); return `${p[p.length - 1]} (${p[p.length - 2]})`; };
+  const modOf = f => f.split('.').slice(0, -1).join('.');
+  const source = h('select', { id: 'source' }, Object.keys(STATE.sources).map(k => h('option', { value: k }, `${k}: ${STATE.sources[k].description}`)));
+  const preset = h('select', { id: 'preset', 'aria-label': 'Event preset' });
+  const handler = h('select', { id: 'handler' }, fns.map(f => h('option', { value: f }, fnLabel(f))));
+  const delivery = h('select', { id: 'delivery' },
+    h('option', { value: 'direct' }, 'Direct, one invocation'), h('option', { value: 'async' }, 'Async, 2 retries then dead-letter'), h('option', { value: 'queue' }, 'SQS queue, redelivery and DLQ'));
+  const timeout = h('input', { type: 'number', min: '0.5', step: '0.5', value: '3' });
+  const failFirst = h('input', { type: 'number', min: '0', value: '0' });
+  const event = h('textarea', { spellcheck: 'false', 'aria-label': 'Event payload' });
+  const bodies = h('textarea', { spellcheck: 'false', 'aria-label': 'Queue messages' }, 'ok\nflaky\npoison\nok');
+  const batch = h('input', { type: 'number', min: '1', value: '10' });
+  const maxRecv = h('input', { type: 'number', min: '1', value: '3' });
+  const presetBox = h('div', null, h('label', { for: 'preset' }, 'Event variation'), preset);
+  const eventBox = h('div', null, h('label', null, 'Event payload (editable)'), event);
+  const queueBox = h('div', { class: 'hidden' }, h('label', null, 'Queue messages, one per line'), bodies,
+    h('p', { class: 'small muted' }, 'With sqs_worker: "ok" succeeds, "flaky" succeeds on its 3rd receive, "poison" always fails and ends in the dead-letter queue.'),
+    h('div', { class: 'two' }, h('div', null, h('label', null, 'Batch size'), batch), h('div', null, h('label', null, 'Max receive count'), maxRecv)));
+  const out = h('div', { class: 'panel' }, h('p', { class: 'muted' }, 'Choose an event and run it. Attempts, logs and responses appear here.'));
+
+  /* --- handler code editor --- */
+  const code = h('textarea', { class: 'code', spellcheck: 'false', wrap: 'off', 'aria-label': 'Handler source code' });
+  const codeTitle = h('h2', null, 'Handler code');
+  const codePath = h('span', { class: 'muted small' });
+  const codeStatus = h('p', { class: 'small muted', role: 'status' }, 'Edit the code, then Save or just press Run event. Every run starts a fresh process, so changes apply immediately.');
+  let loadedModule = null, dirty = false, prevHandler = handler.value;
+  const saveBtn = h('button', { class: 'btn ghost', onclick: () => save() }, 'Save');
+  const status = (msg, kind) => { codeStatus.className = 'small ' + (kind || 'muted'); codeStatus.textContent = msg; };
+  async function loadCode(force) {
+    const mod = modOf(handler.value);
+    if (mod === loadedModule && !force) return;
+    const data = await api('/api/code?module=' + encodeURIComponent(mod));
+    loadedModule = mod; dirty = false; code.value = data.text; codePath.textContent = data.path;
+    const i = data.text.indexOf('def ' + handler.value.split('.').pop() + '(');
+    code.scrollTop = i < 0 ? 0 : Math.max(0, (data.text.slice(0, i).split('\n').length - 2) * 18.2);
+  }
+  async function save() {
+    try {
+      const data = await api('/api/code', { method: 'POST', body: JSON.stringify({ module: loadedModule, text: code.value }) });
+      dirty = false; codePath.textContent = data.path;
+      const list = await api('/api/functions'), keep = handler.value;
+      handler.replaceChildren(...list.map(f => h('option', { value: f }, fnLabel(f))));
+      handler.value = list.includes(keep) ? keep : list[0];
+      status(`Saved to ${data.path} at ${new Date().toLocaleTimeString()}. The next run uses this code.`, 'ok');
+      return true;
+    } catch (e) { status('Not saved. ' + e.message, 'bad'); return false; }
+  }
+  code.addEventListener('input', () => { dirty = true; status('Unsaved changes.', 'warn'); });
+  code.addEventListener('keydown', e => {
+    if (e.key === 'Tab') { e.preventDefault(); const s = code.selectionStart; code.setRangeText('    ', s, code.selectionEnd, 'end'); dirty = true; }
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
+  });
+  handler.addEventListener('change', async () => {
+    if (modOf(handler.value) !== loadedModule && dirty && !confirm('Discard unsaved code changes?')) { handler.value = prevHandler; return; }
+    prevHandler = handler.value; await loadCode(); status('Edit the code, then Save or just press Run event.', 'muted');
+  });
+  const codePanel = h('div', { class: 'panel' }, h('div', { class: 'code-head' }, h('div', null, codeTitle, codePath), saveBtn), code, codeStatus);
+
+  /* --- presets --- */
+  const run = h('button', { class: 'btn', style: 'margin-top:16px', onclick: go }, 'Run event');
+  function fillPresets() {
+    preset.replaceChildren(h('option', { value: '' }, 'Default event'), ...(presets[source.value] || []).map((p, i) => h('option', { value: String(i) }, p.name)));
+  }
+  const setEvent = () => { event.value = JSON.stringify(STATE.sources[source.value].sample, null, 2); };
+  source.addEventListener('change', () => { fillPresets(); setEvent(); });
+  preset.addEventListener('change', async () => {
+    if (preset.value === '') return setEvent();
+    const p = presets[source.value][Number(preset.value)];
+    event.value = JSON.stringify(p.event, null, 2);
+    if (p.handler && [...handler.options].some(o => o.value === p.handler) && handler.value !== p.handler) {
+      if (modOf(p.handler) !== loadedModule && dirty && !confirm('Discard unsaved code changes?')) return;
+      handler.value = p.handler; prevHandler = p.handler; await loadCode();
+    }
+  });
+  delivery.addEventListener('change', () => {
+    const q = delivery.value === 'queue';
+    queueBox.classList.toggle('hidden', !q); eventBox.classList.toggle('hidden', q); presetBox.classList.toggle('hidden', q);
+    if (q) { source.value = 'sqs'; fillPresets(); setEvent(); const o = [...handler.options].find(o => o.value.endsWith('sqs_worker')); if (o) { handler.value = o.value; handler.dispatchEvent(new Event('change')); } }
+  });
+  fillPresets(); setEvent();
+
+  async function go() {
+    run.disabled = true; run.textContent = 'Running';
+    try {
+      if (dirty && !(await save())) return;
+      const body = { source: source.value, handler: handler.value, delivery: delivery.value, timeout_s: Number(timeout.value), fail_first: Number(failFirst.value) };
+      if (body.delivery === 'queue') Object.assign(body, { bodies: bodies.value.split('\n'), batch_size: Number(batch.value), max_receive_count: Number(maxRecv.value) });
+      else { try { body.event = JSON.parse(event.value); } catch (e) { out.replaceChildren(h('p', { class: 'note bad' }, 'The event payload is not valid JSON: ' + e.message + '. Fix the payload and run again.')); return; } }
+      const result = await api('/api/invoke', { method: 'POST', body: JSON.stringify(body) });
+      out.replaceChildren(
+        h('div', { class: 'run-head' }, h('h2', null, `Run #${result.id}`), h('span', { class: 'pill', 'data-s': outcomeOf(result.summary)[0] }, outcomeOf(result.summary)[1])),
+        h('div', { class: 'track' }, buildTrack(result)), h('p', { class: 'note ' + outcomeOf(result.summary)[0] }, sentence(result)), ...attemptDetails(result));
+      notify({ type: 'manual', st: await refreshChrome() });
+    } catch (e) { out.replaceChildren(h('p', { class: 'note bad' }, 'Could not run: ' + e.message)); }
+    finally { run.disabled = false; run.textContent = 'Run event'; }
+  }
+  root.append(
+    h('div', { class: 'head' }, h('div', null, h('h1', null, 'Event lab'), h('p', null, 'Pick an event and a handler, edit either one, and run it. Inject failures to test retries.'))),
+    h('div', { class: 'lab' },
+      h('div', null, h('label', null, 'Event source'), source, presetBox, h('label', null, 'Handler'), handler, h('label', null, 'Delivery'), delivery,
+        h('div', { class: 'two' }, h('div', null, h('label', null, 'Timeout (seconds)'), timeout), h('div', null, h('label', null, 'Inject failures (first N)'), failFirst)),
+        eventBox, queueBox, run),
+      h('div', null, out, codePanel)));
+  await loadCode(true);
+}
+
+/* ---------- Errors ---------- */
+function errItem(i, isFresh, isOpen, open) {
+  const body = h('div', { class: 'err-body' }, h('p', null, i.message),
+    i.injected ? h('p', { class: 'small muted' }, 'The simulator injected this cloud-side failure. Your handler did not raise it.') : null,
+    i.logs.length ? h('pre', null, i.logs.join('\n')) : null, i.trace.length ? h('pre', null, i.trace.join('\n')) : null);
+  const d = h('details', { class: 'err' + (isFresh ? ' fresh' : ''), 'data-o': i.outcome, open: isOpen },
+    h('summary', null, h('span', { class: 'err-title' }, i.type),
+      h('span', { class: 'err-where' }, `${i.subject ? '"' + i.subject + '" in ' : ''}${i.label} of run #${i.run_id}, ${i.scenario || i.handler}`),
+      h('span', { class: 'pill', 'data-s': OUT_STATE[i.outcome] }, i.outcome), h('span', { class: 'err-time' }, i.time)), body);
+  d.addEventListener('toggle', () => { d.open ? open.add(i.id) : open.delete(i.id); });
+  return d;
+}
+
+async function viewErrors(root) {
+  let data = await api('/api/errors'), filter = 'all';
+  const seen = new Set(data.items.map(i => i.id)), open = new Set();
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter errors' });
+  const list = h('div'), lead = h('p');
+  const defs = [['all', 'All'], ['retried', 'Retried'], ['dead-lettered', 'Dead-lettered'], ['rejected', 'Rejected'], ['failed', 'Failed']];
+  function paint(fresh = new Set()) {
+    const s = data.summary;
+    lead.textContent = s.errors
+      ? `${s.errors} failures captured: ${s.retried} retried, ${s.dead_lettered} dead-lettered, ${s.rejected} rejected by the handler, ${s.failed} failed outright.`
+      : 'Every failed attempt, retried message and dead-lettered event from your runs.';
+    chips.replaceChildren(...defs.map(([k, label]) => {
+      const n = k === 'all' ? data.items.length : data.items.filter(i => i.outcome === k).length;
+      return h('button', { class: 'chip', 'aria-pressed': String(filter === k), onclick: () => { filter = k; paint(); } }, `${label} ${n}`);
+    }));
+    const items = data.items.filter(i => filter === 'all' || i.outcome === filter);
+    if (!data.items.length) list.replaceChildren(h('div', { class: 'empty' }, h('h2', null, 'Nothing has failed yet'),
+      h('p', null, 'Errors from retries, rejected requests and dead-lettered messages appear here as they happen. Go live in the simulator, or run the Invoice upload and Payment queue scenarios.'),
+      h('a', { class: 'btn', href: '/#/simulate' }, 'Open the simulator')));
+    else if (!items.length) list.replaceChildren(h('p', { class: 'empty' }, 'No errors with this outcome.'));
+    else list.replaceChildren(...items.map(i => errItem(i, fresh.has(i.id), open.has(i.id), open)));
+  }
+  LIVE.listeners.add(async ev => {
+    if (ev.type === 'start' || ev.type === 'paused') return;
+    if (ev.type === 'reset') { seen.clear(); open.clear(); }
+    const next = await api('/api/errors');
+    const fresh = new Set(next.items.filter(i => !seen.has(i.id)).map(i => i.id));
+    next.items.forEach(i => seen.add(i.id));
+    data = next; paint(fresh);
+  });
+  root.append(h('div', { class: 'head' }, h('div', null, h('h1', null, 'Errors'), lead)), chips, list);
+  paint();
+}
+
+/* ---------- No route ---------- */
+function viewLost(root, what) {
+  document.title = 'No route | Serverless Local Simulator';
+  root.append(h('div', { class: 'lost' },
+    h('p', { class: 'code' }, '404 Not Found'),
+    h('h1', null, 'Nothing is routed to this path'),
+    h('p', { class: 'muted' }, `${what} does not match any page. This app has Home, Simulator, Event lab, Errors and Docs. If you followed a link, it may be mistyped.`),
+    h('div', { class: 'actions' }, h('a', { class: 'btn', href: '/#/' }, 'Back to home'), h('a', { class: 'btn ghost', href: '/#/simulate' }, 'Open the simulator'))));
+}
+
+/* ---------- router ---------- */
+const ROUTES = { '/': ['Home', viewHome], '/simulate': ['Simulator', viewOverview], '/lab': ['Event lab', viewLab], '/errors': ['Errors', viewErrors], '/docs': ['Docs', viewDocs] };
+async function route() {
+  const root = $('#view');
+  LIVE.listeners.clear();
+  root.replaceChildren();
+  const badPath = location.pathname !== '/' && location.pathname !== '/index.html';
+  const path = location.hash.slice(1) || '/';
+  document.querySelectorAll('nav a').forEach(a => {
+    if (!badPath && a.dataset.route === path) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (badPath) return viewLost(root, location.pathname);
+  const r = ROUTES[path];
+  if (!r) return viewLost(root, '#' + path);
+  document.title = r[0] + ' | Serverless Local Simulator';
+  window.scrollTo(0, 0);
+  try { await r[1](root); } catch (e) {
+    root.replaceChildren(h('div', { class: 'lost' }, h('p', { class: 'code' }, 'Server unreachable'), h('h1', null, 'The simulator did not answer'),
+      h('p', { class: 'muted' }, 'Check that python server.py is still running in your terminal, then reload this page. Details: ' + e.message)));
+  }
+}
+/* ---------- theme ---------- */
+(function theme() {
+  const btn = $('#themeBtn'), mq = matchMedia('(prefers-color-scheme: light)');
+  let saved = null; try { saved = localStorage.getItem('sls-theme'); } catch (e) { /* storage blocked */ }
+  const current = () => document.documentElement.dataset.theme || (mq.matches ? 'light' : 'dark');
+  const label = () => { btn.textContent = current() === 'light' ? 'Dark theme' : 'Light theme'; };
+  if (saved) document.documentElement.dataset.theme = saved;
+  label();
+  btn.addEventListener('click', () => {
+    const next = current() === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next; try { localStorage.setItem('sls-theme', next); } catch (e) { /* ignore */ }
+    label();
+  });
+})();
+
+(async function init() {
+  try {
+    [STATE.sources, STATE.scenarios] = await Promise.all([api('/api/sources'), api('/api/scenarios')]);
+    LIVE.seed = (await api('/api/live')).seed;
+    await refreshChrome();
+  } catch (e) { /* route() shows the error screen */ }
+  window.addEventListener('hashchange', route);
+  route();
+})();
+</script>
+</body>
+</html>
